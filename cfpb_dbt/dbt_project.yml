@@ -1,0 +1,29 @@
+name: cfpb_dbt
+version: "1.0.0"
+profile: cfpb_dbt
+
+flags:
+  send_anonymous_usage_stats: false   # no telemetry calls home
+
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+models:
+  cfpb_dbt:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+data_tests:
+  cfpb_dbt:
+    +store_failures: true       # failing rows are saved as tables...
+    +schema: audit              # ...in the audit schema, so every failure is logged
+
+snapshots:
+  cfpb_dbt:
+    +target_schema: snapshots

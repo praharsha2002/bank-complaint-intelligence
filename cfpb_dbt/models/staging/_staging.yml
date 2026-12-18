@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: stg_complaints
+    description: "One row per complaint (Jan 2021 - Nov 2026), cleaned in CF-3."
+    columns:
+      - name: complaint_id
+        data_tests: [unique, not_null]
+      - name: received_date
+        data_tests: [not_null]
+      - name: company_group
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Capital One', 'JPMorgan Chase', 'Bank of America', 'Wells Fargo',
+                         'Citibank', 'Credit bureau', 'Other']
+      - name: days_to_company
+        data_tests:
+          - non_negative

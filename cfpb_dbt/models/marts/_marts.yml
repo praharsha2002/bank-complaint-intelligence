@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: dim_date
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+
+  - name: dim_company
+    columns:
+      - name: company_key
+        data_tests: [unique, not_null]
+      - name: company
+        data_tests: [unique, not_null]     # one group per company
+
+  - name: dim_product
+    columns:
+      - name: product_key
+        data_tests: [unique, not_null]
+
+  - name: dim_issue
+    columns:
+      - name: issue_key
+        data_tests: [unique, not_null]
+
+  - name: dim_geography
+    columns:
+      - name: geography_key
+        data_tests: [unique, not_null]
+
+  - name: fact_complaints
+    description: "One row per complaint; incremental on loaded_at."
+    columns:
+      - name: complaint_id
+        data_tests: [unique, not_null]
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: company_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_company')
+                field: company_key
+      - name: product_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: issue_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_issue')
+                field: issue_key
+      - name: geography_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_geography')
+                field: geography_key
+      - name: days_to_company
+        data_tests: [non_negative]
+
+  - name: mart_bank_monthly
+    description: "Gold: monthly additive counts per company group and product group."
+    columns:
+      - name: complaints
+        data_tests: [not_null]
