@@ -1,0 +1,7 @@
+# Packages the pipeline scripts need inside the Airflow container (dbt is installed separately)
+duckdb==2.0.1
+psycopg[binary]==3.3.10
+pyarrow
+pandas
+requests
+python-dotenv==1.2.4

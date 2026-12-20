@@ -1,5 +1,5 @@
-# CF-6: local data warehouse (PostgreSQL 17). Airflow is added to this file in CF-8.
-# Port 5434 on your laptop, so it never clashes with the e-commerce project (5433).
+# CF-6 + CF-8: warehouse (PostgreSQL 17) + Airflow 3 (with its own metadata database).
+# Ports: warehouse 5434, Airflow UI 8081 -> no clash with the e-commerce project (5433 / 8080).
 services:
   warehouse:
     image: postgres:17
@@ -20,5 +20,55 @@ services:
       retries: 10
     restart: unless-stopped
 
+  airflow-db:                                             # Airflow's own metadata (runs, task states)
+    image: postgres:17
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+    volumes:
+      - airflow_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  airflow:
+    build: .                                              # Dockerfile: Airflow + pipeline packages + dbt
+    command: standalone
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+      warehouse:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@airflow-db:5432/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"   # local only: no login screen
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+      # The pipeline scripts and dbt reach the warehouse by its service name inside Docker
+      WAREHOUSE_HOST: warehouse
+      WAREHOUSE_PORT: "5432"
+      WAREHOUSE_DB: ${WAREHOUSE_DB}
+      WAREHOUSE_USER: ${WAREHOUSE_USER}
+      WAREHOUSE_PASSWORD: ${WAREHOUSE_PASSWORD}
+      LOOKBACK_DAYS: ${LOOKBACK_DAYS}
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./logs:/opt/airflow/logs
+      - ./src:/opt/project/src
+      - ./sql:/opt/project/sql
+      - ./ref:/opt/project/ref
+      - ./cfpb_dbt:/opt/project/cfpb_dbt
+      - ./data/bronze:/opt/project/data/bronze
+    restart: unless-stopped
+
 volumes:
   warehouse_data:
+  airflow_db_data:
