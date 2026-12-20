@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+pythonpath = ["src"]          # so tests can `import cfpb_pipeline`
+testpaths = ["tests"]
+addopts = "-q"

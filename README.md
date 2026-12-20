@@ -1,4 +1,5 @@
 # Bank Complaint Intelligence
+![CI](https://github.com/praharsha2002/bank-complaint-intelligence/actions/workflows/ci.yml/badge.svg)
 
 Analysis of the CFPB Consumer Complaint Database (millions of real complaints about US
 financial companies) from the perspective of a bank's customer experience team.

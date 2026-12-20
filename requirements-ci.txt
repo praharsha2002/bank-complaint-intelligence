@@ -1,0 +1,10 @@
+# CF-9: packages for GitHub Actions (Linux). The full Windows freeze stays in requirements.txt.
+duckdb==2.0.1
+pandas
+pyarrow
+psycopg[binary]==3.3.10
+python-dotenv==1.2.4
+requests
+pytest==9.2.0
+dbt-core==1.11.17
+dbt-postgres==1.11.0
