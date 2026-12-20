@@ -22,5 +22,6 @@ CREATE TABLE IF NOT EXISTS audit.load_runs (
     rows_loaded       BIGINT,
     status            TEXT        NOT NULL,       -- running / success / failed
     error_message     TEXT,
+    details           TEXT,
     duration_seconds  NUMERIC(10, 1)
 );
