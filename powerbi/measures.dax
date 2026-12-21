@@ -1,0 +1,149 @@
+// CF-11: Power BI model for the Capital One complaint dashboard.
+// Source: Postgres gold layer (dbt marts), complete months only.
+// Copy each block into Power BI: Modeling > New table / New measure.
+
+// ============================== CALCULATED TABLES ==============================
+
+Calendar =
+VAR LastMonth = MAX ( 'Bank Monthly'[month] )
+RETURN
+    ADDCOLUMNS (
+        CALENDAR ( DATE ( 2021, 1, 1 ), EOMONTH ( LastMonth, 0 ) ),
+        "Year", YEAR ( [Date] ),
+        "Month Number", MONTH ( [Date] ),
+        "Month Start", DATE ( YEAR ( [Date] ), MONTH ( [Date] ), 1 ),
+        "Month", FORMAT ( [Date], "mmm yyyy" )
+    )
+
+Bank =
+DATATABLE (
+    "Bank", STRING, "Sort Order", INTEGER, "Is Focal", BOOLEAN, "Is Peer Bank", BOOLEAN,
+    {
+        { "Capital One", 1, TRUE, TRUE },
+        { "JPMorgan Chase", 2, FALSE, TRUE },
+        { "Bank of America", 3, FALSE, TRUE },
+        { "Wells Fargo", 4, FALSE, TRUE },
+        { "Citibank", 5, FALSE, TRUE },
+        { "Credit bureau", 6, FALSE, FALSE },
+        { "Other", 7, FALSE, FALSE }
+    }
+)
+
+Product Group =
+DISTINCT (
+    UNION (
+        DISTINCT ( 'Bank Monthly'[product_group] ),
+        DISTINCT ( 'Issue Monthly'[product_group] )
+    )
+)
+
+// ============================== BASE MEASURES (follow the slicers) ==============================
+
+Complaints = SUM ( 'Bank Monthly'[complaints] )
+
+Closed = SUM ( 'Bank Monthly'[closed] )
+
+Relief = SUM ( 'Bank Monthly'[relief] )
+
+Relief Rate = DIVIDE ( [Relief], [Closed] )
+
+Timely Rate = DIVIDE ( SUM ( 'Bank Monthly'[timely] ), [Complaints] )
+
+Older American Share = DIVIDE ( SUM ( 'Bank Monthly'[older_american] ), [Complaints] )
+
+// ============================== CAPITAL ONE vs PEERS ==============================
+// "Peers" = the 4 other big banks (JPMorgan Chase, Bank of America, Wells Fargo, Citibank).
+
+CO Complaints =
+CALCULATE ( [Complaints], REMOVEFILTERS ( Bank ), Bank[Is Focal] = TRUE () )
+
+Peer Avg Complaints =
+DIVIDE (
+    CALCULATE ( [Complaints], REMOVEFILTERS ( Bank ), Bank[Is Peer Bank] = TRUE (), Bank[Is Focal] = FALSE () ),
+    4
+)
+
+CO Relief Rate =
+CALCULATE ( [Relief Rate], REMOVEFILTERS ( Bank ), Bank[Is Focal] = TRUE () )
+
+Peer Relief Rate =
+CALCULATE ( [Relief Rate], REMOVEFILTERS ( Bank ), Bank[Is Peer Bank] = TRUE (), Bank[Is Focal] = FALSE () )
+
+CO Relief Gap (pts) = ( [CO Relief Rate] - [Peer Relief Rate] ) * 100
+
+CO Timely Rate =
+CALCULATE ( [Timely Rate], REMOVEFILTERS ( Bank ), Bank[Is Focal] = TRUE () )
+
+CO Older American Share =
+CALCULATE ( [Older American Share], REMOVEFILTERS ( Bank ), Bank[Is Focal] = TRUE () )
+
+// ============================== YEAR TO DATE (latest year shown, complete months) ==============================
+
+CO Complaints YTD =
+VAR LastDate = MAX ( 'Calendar'[Date] )
+RETURN
+    CALCULATE (
+        [Complaints],
+        REMOVEFILTERS ( 'Calendar' ), REMOVEFILTERS ( Bank ),
+        Bank[Is Focal] = TRUE (),
+        'Calendar'[Year] = YEAR ( LastDate ),
+        'Calendar'[Month Number] <= MONTH ( LastDate )
+    )
+
+CO Complaints PY YTD =
+VAR LastDate = MAX ( 'Calendar'[Date] )
+RETURN
+    CALCULATE (
+        [Complaints],
+        REMOVEFILTERS ( 'Calendar' ), REMOVEFILTERS ( Bank ),
+        Bank[Is Focal] = TRUE (),
+        'Calendar'[Year] = YEAR ( LastDate ) - 1,
+        'Calendar'[Month Number] <= MONTH ( LastDate )
+    )
+
+CO YoY % = DIVIDE ( [CO Complaints YTD] - [CO Complaints PY YTD], [CO Complaints PY YTD] )
+
+// The Jan 2025 vendor outage inflates last year's January: compare Feb..latest month only.
+CO YoY % excl. January =
+VAR LastDate = MAX ( 'Calendar'[Date] )
+VAR ThisYear =
+    CALCULATE ( [Complaints], REMOVEFILTERS ( 'Calendar' ), REMOVEFILTERS ( Bank ), Bank[Is Focal] = TRUE (),
+        'Calendar'[Year] = YEAR ( LastDate ),
+        'Calendar'[Month Number] >= 2, 'Calendar'[Month Number] <= MONTH ( LastDate ) )
+VAR LastYear =
+    CALCULATE ( [Complaints], REMOVEFILTERS ( 'Calendar' ), REMOVEFILTERS ( Bank ), Bank[Is Focal] = TRUE (),
+        'Calendar'[Year] = YEAR ( LastDate ) - 1,
+        'Calendar'[Month Number] >= 2, 'Calendar'[Month Number] <= MONTH ( LastDate ) )
+RETURN DIVIDE ( ThisYear - LastYear, LastYear )
+
+Data Through = "Data through " & FORMAT ( MAX ( 'Calendar'[Date] ), "mmm d, yyyy" )
+
+// ============================== ISSUE DRILL-DOWN (follow the Bank / Product slicers) ==============================
+
+Issue Complaints = SUM ( 'Issue Monthly'[complaints] )
+
+Issue Relief Rate = DIVIDE ( SUM ( 'Issue Monthly'[relief] ), SUM ( 'Issue Monthly'[closed] ) )
+
+Issue Complaints YTD =
+VAR LastDate = MAX ( 'Calendar'[Date] )
+RETURN
+    CALCULATE ( [Issue Complaints], REMOVEFILTERS ( 'Calendar' ),
+        'Calendar'[Year] = YEAR ( LastDate ), 'Calendar'[Month Number] <= MONTH ( LastDate ) )
+
+Issue Complaints PY YTD =
+VAR LastDate = MAX ( 'Calendar'[Date] )
+RETURN
+    CALCULATE ( [Issue Complaints], REMOVEFILTERS ( 'Calendar' ),
+        'Calendar'[Year] = YEAR ( LastDate ) - 1, 'Calendar'[Month Number] <= MONTH ( LastDate ) )
+
+Issue YoY Change = [Issue Complaints YTD] - [Issue Complaints PY YTD]
+
+Issue YoY % = DIVIDE ( [Issue YoY Change], [Issue Complaints PY YTD] )
+
+// ============================== FORMATTING HELPERS ==============================
+
+// Bars: Format > Bars > Color > fx > Field value > Bar Color  (Capital One blue, peers grey)
+Bar Color = IF ( SELECTEDVALUE ( Bank[Is Focal] ), "#1D4E89", "#B8C2CC" )
+
+// Card: green if Capital One is at or above peers, red if below
+Relief Gap Color = IF ( [CO Relief Gap (pts)] >= 0, "#2E7D32", "#C62828" )

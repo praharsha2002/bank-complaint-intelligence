@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: mart_peer_issue_monthly
+    description: "CF-11: peer banks x month x product group x issue (Power BI issue drill-down)."
+    columns:
+      - name: month
+        data_tests: [not_null]
+      - name: company_group
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Capital One', 'JPMorgan Chase', 'Bank of America', 'Wells Fargo', 'Citibank']
+      - name: issue
+        data_tests: [not_null]
+      - name: complaints
+        data_tests: [not_null, non_negative]

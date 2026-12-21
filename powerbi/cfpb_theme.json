@@ -1,0 +1,19 @@
+{
+  "name": "CFPB Complaint Intelligence",
+  "dataColors": ["#1D4E89", "#E07B39", "#3E9C82", "#8E6BB8", "#C9A227", "#7A8794", "#B8C2CC"],
+  "foreground": "#1F2937",
+  "background": "#FFFFFF",
+  "tableAccent": "#1D4E89",
+  "good": "#2E7D32",
+  "neutral": "#C9A227",
+  "bad": "#C62828",
+  "maximum": "#1D4E89",
+  "center": "#DCE6F0",
+  "minimum": "#FFFFFF",
+  "textClasses": {
+    "title": {"fontFace": "Segoe UI Semibold", "fontSize": 13, "color": "#1F2937"},
+    "header": {"fontFace": "Segoe UI Semibold", "fontSize": 12, "color": "#1F2937"},
+    "label": {"fontFace": "Segoe UI", "fontSize": 10, "color": "#4B5563"},
+    "callout": {"fontFace": "Segoe UI Semibold", "fontSize": 26, "color": "#1D4E89"}
+  }
+}
