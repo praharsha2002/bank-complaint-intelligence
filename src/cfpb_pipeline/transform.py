@@ -46,9 +46,9 @@ def map_columns(columns: list[str]) -> dict[str, str]:
     return renames
 
 
-def clean(con: duckdb.DuckDBPyConnection, raw_table: str, window_start: str, window_end: str) -> int:
-    """Clean `raw_table` (all-text columns, any header style) into a de-duplicated table `delta`.
-    Returns the number of clean rows."""
+def create_clean_view(con: duckdb.DuckDBPyConnection, raw_table: str, window_start: str, window_end: str) -> None:
+    """Create the view `complaints_clean` over `raw_table` (all-text columns, any header style)
+    using the CF-3 cleaning SQL. Nothing is materialised, so it also works on the full history."""
     columns = [r[0] for r in con.execute(f"DESCRIBE {raw_table}").fetchall()]
     select = ", ".join(f'"{src}" AS "{dst}"' for src, dst in map_columns(columns).items())
     con.execute(f"CREATE OR REPLACE VIEW complaints AS SELECT {select} FROM {raw_table}")
@@ -58,6 +58,11 @@ def clean(con: duckdb.DuckDBPyConnection, raw_table: str, window_start: str, win
     con.execute(f"SET VARIABLE window_start = DATE '{window_start}'")
     con.execute(f"SET VARIABLE window_end = DATE '{window_end}'")
     con.execute(CLEAN_SQL.read_text(encoding="utf-8"))
+
+
+def clean(con: duckdb.DuckDBPyConnection, raw_table: str, window_start: str, window_end: str) -> int:
+    """Clean `raw_table` into a de-duplicated table `delta`. Returns the number of clean rows."""
+    create_clean_view(con, raw_table, window_start, window_end)
     # A complaint can appear more than once in one download: keep one row per ID.
     con.execute("""CREATE OR REPLACE TABLE delta AS
                    SELECT * FROM complaints_clean

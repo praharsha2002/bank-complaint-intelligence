@@ -1,5 +1,5 @@
 # CF-9: on every push and pull request:
-#   1. unit-tests  pytest on the pipeline package (no database needed, ~1 minute)
+#   1. unit-tests  pytest on the pipeline package + the Glue PySpark job (no database needed)
 #   2. pipeline    only if the unit tests pass: a throwaway PostgreSQL, the real cleaning code
 #                  on 2,000 sample complaints, dbt snapshot + build (all tests), reconciliation
 name: CI
@@ -20,9 +20,13 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: requirements-ci.txt
+      - uses: actions/setup-java@v5          # PySpark needs Java (Spark vs DuckDB parity tests)
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Install dependencies
         run: pip install -r requirements-ci.txt
-      - name: Run unit tests
+      - name: Run unit tests (incl. Spark vs DuckDB parity)
         run: pytest -v
 
   pipeline:
