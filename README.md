@@ -1,150 +1,135 @@
 # Bank Complaint Intelligence
 
-![CI](https://github.com/praharsha2002/bank-complaint-intelligence/actions/workflows/ci.yml/badge.svg)
+**End-to-end data platform on 19.9M CFPB consumer complaints that benchmarks Capital One against four peer banks, from API ingestion to an executive Power BI dashboard.**
 
-**An end-to-end data platform and analysis of 19.9 million CFPB consumer complaints, built to answer one VP's question:**
-*"Are Capital One's complaints under control, and how do we compare with the other big banks?"*
+[![CI](https://github.com/praharsha2002/bank-complaint-intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/praharsha2002/bank-complaint-intelligence/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![SQL](https://img.shields.io/badge/SQL-PostgreSQL%2017-4169E1?logo=postgresql&logoColor=white)
+![dbt](https://img.shields.io/badge/dbt-1.11-FF694B?logo=dbt&logoColor=white)
+![Airflow](https://img.shields.io/badge/Airflow-3-017CEE?logo=apacheairflow&logoColor=white)
+![AWS](https://img.shields.io/badge/AWS-S3%20%7C%20Glue%20%7C%20Athena-FF9900?logo=amazonwebservices&logoColor=white)
+![Spark](https://img.shields.io/badge/PySpark-3.5-E25A1C?logo=apachespark&logoColor=white)
+![Power BI](https://img.shields.io/badge/Power%20BI-DAX-F2C811?logo=powerbi&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-It covers the whole path a real data team owns: ingestion from a public API, a tested warehouse with a dimensional model,
-orchestration, data quality and reconciliation, a cloud data lake with Spark, CI, statistics and an executive dashboard.
-
-| | |
-|---|---|
-| **Data** | CFPB Consumer Complaint Database (public): 19,870,247 complaints, Dec 2011 – Dec 2026 |
-| **Focus** | Capital One vs. JPMorgan Chase, Bank of America, Wells Fargo, Citibank (Jan 2021 – Nov 2026) |
-| **Stack** | Python · SQL · DuckDB · PostgreSQL 17 · dbt 1.11 · Apache Airflow 3 · Docker · AWS S3 / Glue 5.1 (PySpark) / Athena · pytest · GitHub Actions · Power BI |
-| **Stakeholder** | "Maria Alvarez", VP Customer Experience (role-play) – see the [VP memo](docs/vp_memo.md) |
-
----
-
-## Key findings
-
-| # | Finding | Evidence |
-|---|---|---|
-| 1 | **Capital One's complaint growth is real, not just one bad month.** YTD complaints +8.1%, but **+30.2% excluding the January 2025 spike**, because January 2025 was inflated by a one-off spike. | CF-4, CF-5 |
-| 2 | **The January 2025 spike was a single operational event.** 7,601 complaints vs. 2,201 expected (robust z = 52.8), driven by checking-account "Managing an account" (4,474 vs. 163), coinciding with a widely reported third-party processing outage. | CF-5 |
-| 3 | **Capital One gives relief less often than most peers:** 16.6% of closed complaints, **4th of 5** (Citibank 43.8%, Bank of America 30.4%, Wells Fargo 20.4%, JPMorgan Chase 15.9%). | CF-4 |
-| 4 | **The gap is concentrated in credit cards:** card relief 22.4% vs. 42.7% (Citibank) and 38.8% (Bank of America). The JPMorgan gap is statistically significant but practically a tie. | CF-5 (two-proportion z-tests, Bonferroni) |
-| 5 | **Fastest-growing issue: "Problem with a purchase shown on your statement", +146%** (1,891 → 4,649) – a dispute-handling signal. | CF-4 |
-| 6 | **Older Americans are a growing share** of Capital One complaints: 6.64% → 8.11% (significant). | CF-5 |
-
-*Complaint counts are not normalised by customer numbers, and CFPB complaints are not verified by the CFPB; see Limitations.*
-
----
+## Business problem
+A VP of Customer Experience needs to know whether the bank's complaints are under control and how it compares with
+JPMorgan Chase, Bank of America, Wells Fargo and Citibank. Public CFPB data is large (19.9M rows), messy and updated
+daily, so the answer needs a reliable pipeline, not a one-off spreadsheet. *(The stakeholder is a role-play; the data is real.)*
 
 ## Architecture
-
 ```mermaid
 flowchart LR
-    subgraph Sources
-        BULK[(CFPB bulk CSV<br/>19.9M rows)]
-        API[CFPB API<br/>daily, 30-day lookback]
-    end
-    subgraph Local["Laptop / Docker"]
-        DUCK[(DuckDB<br/>profiling + cleaning)]
-        BRONZE[bronze files<br/>one CSV per day]
-        PG[(PostgreSQL 17<br/>silver.complaints)]
-        DBT[dbt: staging → star schema<br/>SCD2 snapshot · 40+ tests]
-        AUDIT[(audit schema<br/>load runs · test failures<br/>reconciliation)]
-        AF[Airflow 3<br/>daily DAG + retries]
-    end
-    subgraph AWS["AWS (built, measured, torn down)"]
-        S3B[S3 bronze] --> GLUE[Glue 5.1 PySpark] --> S3S[S3 silver / gold]
-        S3S --> ATH[Athena]
-    end
-    BULK --> DUCK --> PG
-    API --> BRONZE --> PG
-    PG --> DBT --> PBI[Power BI<br/>executive dashboard]
-    DBT --> AUDIT
-    AF -. orchestrates .-> API & DBT
-    DUCK --> S3B
+    API["CFPB API<br/>daily, 30-day lookback"] --> BR["Bronze files<br/>one CSV per day"]
+    BULK[("CFPB bulk CSV<br/>19.9M rows")] --> DUCK["DuckDB<br/>profiling + cleaning"]
+    BR --> UP["Python upsert<br/>change detection"]
+    DUCK --> PG
+    UP --> PG[("PostgreSQL 17<br/>silver")]
+    PG --> DBT["dbt star schema<br/>SCD2 snapshot + tests"]
+    DBT --> GOLD[("Gold marts")]
+    GOLD --> PBI["Power BI<br/>3-page dashboard"]
+    DBT --> AUD[("Audit schema<br/>runs, test failures,<br/>reconciliation")]
+    AF["Airflow 3<br/>retries + backfill"] -.-> UP & DBT
+    DUCK --> S3["S3 bronze"] --> GLUE["Glue 5.1<br/>PySpark"] --> S3G["S3 silver + gold"] --> ATH["Athena"]
+    CI["GitHub Actions<br/>pytest + dbt build"] -.-> DBT
 ```
 
-```mermaid
-flowchart LR
-    ingest[ingest_cfpb_api<br/>extract → clean → upsert] --> snap[dbt_snapshot<br/>SCD Type 2]
-    snap --> build[dbt_build<br/>models + tests]
-    build --> rec[reconcile_layers<br/>silver = fact = gold]
-    ingest --> fresh[dbt_source_freshness]
-```
+## Key results
+| Area | Result |
+|---|---|
+| Scale | **19,870,247** complaints profiled (0 duplicate IDs); **17,703,430** clean rows in the Jan 2021 – Nov 2026 window |
+| Bug caught | Source API's `date_received_max` is inclusive: bronze **1,249,684** vs clean **640,999** rows exposed double-counting; fixed and locked with a regression test |
+| Incremental loads | One daily run: **392,051** inserted · **4,675** updated · **244,273** unchanged; rerunning a day changes **0** rows |
+| Data quality | **40+ dbt tests**; failures stored in an audit schema; silver = fact = gold = **18,101,749** rows on every run |
+| Performance | Incremental dbt fact refresh under **40 s** vs **142 s** full; Parquet **126.8 MB** vs **6.5 GB** in Postgres |
+| Cloud parity | PySpark on AWS Glue and DuckDB SQL produce identical output: **17,703,430** rows, **42/42** groups match |
+| Cloud cost | All Athena queries together ≈ **$0.0003**; full teardown with one command |
+| Business insight | Underlying growth **+30%** once a one-off Jan 2025 outage spike is removed (spike: 7,601 vs 2,201 expected, robust z = 52.8); Capital One's relief rate ranks **4th of 5**, driven by credit cards |
 
-**Star schema (dbt):** `fact_complaints` (incremental) with `dim_date`, `dim_company`, `dim_product`, `dim_issue`,
-`dim_geography`; gold marts `mart_bank_monthly` and `mart_peer_issue_monthly`; SCD2 snapshot of company responses for the
-five peer banks.
-
----
-
-## What each part demonstrates
-
-| Ticket | Built | Numbers |
-|---|---|---|
-| CF-1 – CF-3 | Business questions, profiling (11 SQL checks), cleaning rules in one SQL file reused everywhere | 19,870,247 rows profiled, 0 duplicate IDs; 17,703,430 clean rows; Parquet 126.8 MB vs. 6.5 GB in Postgres |
-| CF-4 – CF-5 | 10 analysis queries; statistics: Wilson intervals, two-proportion z-tests, robust z (median/MAD), Fisher exact, Bonferroni | Findings above |
-| CF-6 | PostgreSQL warehouse in Docker, streamed `COPY`, atomic table swap, audit log of every load | ~117K rows/s load; idempotent reruns |
-| CF-7 | dbt star schema, surrogate keys, incremental fact, SCD2 snapshot, failures stored in `audit` | 40 tests pass; incremental no-op 26–37 s vs. 142 s full |
-| CF-8 | Daily API ingestion with upsert + change detection, Airflow DAG (retries, backfill), cross-layer reconciliation | One run: 392,051 inserted · 4,675 updated · 244,273 unchanged; silver = fact = gold = 18,101,749 |
-| CF-9 | Pipeline package, pytest, GitHub Actions (unit job → Postgres + dbt + reconciliation job) | Regression test locks in a real API date-range bug |
-| CF-10 | S3 medallion lake, Glue 5.1 PySpark job, Athena, cost guardrails, one-command teardown | Spark on AWS = DuckDB locally: 17,703,430 rows, 42/42 groups match; all Athena queries ≈ $0.0003 |
-| CF-11 | Power BI: star-schema model, 26 DAX measures, 3 pages (executive summary, peer benchmark, issue drill-down) | Complete months only; YoY excl. the outage month |
-
-### Engineering highlights
-- **Found and fixed a real source bug:** the CFPB API's `date_received_max` is *inclusive*, so day-by-day pulls double-counted.
-  Caught by comparing bronze (1,249,684) with clean (640,999) rows; locked in with a regression test.
-- **Idempotent, incremental loads:** `INSERT … ON CONFLICT DO UPDATE … WHERE (old) IS DISTINCT FROM (new)`; rerunning a day changes 0 rows.
-- **History, not just state:** SCD2 snapshot shows complaints moving e.g. from "In progress" to "Closed with monetary relief".
-- **Two engines, one set of rules:** a CI parity test runs the PySpark job and the DuckDB SQL on the same rows and requires identical output
-  (it caught a two-digit-year parsing difference).
-- **Data quality is logged, not printed:** every load run, dbt test failure and reconciliation check lands in the `audit` schema.
-- **Cost-aware cloud:** 2 Glue workers, 20-min timeout, no retries, 1 GB Athena scan limit, lifecycle rules, zero-spend budget, `teardown --yes`.
-
----
+📄 One-page findings for the VP: [docs/vp_memo.md](docs/vp_memo.md)
 
 ## Screenshots
-
-| | |
+| Power BI: executive summary | Power BI: issue drill-down |
 |---|---|
-| Airflow DAG run | ![](docs/airflow_dag_success.png) |
-| dbt lineage | ![](docs/dbt_lineage.png) |
-| SCD2 history | ![](docs/scd2_history.png) |
-| Reconciliation | ![](docs/audit_reconciliation.png) |
-| CI (both jobs green) | ![](docs/ci_success.png) |
-| Glue job | ![](docs/glue_job_success.png) |
-| Spark vs. DuckDB parity | ![](docs/lake_parity_pass.png) |
-| Power BI – executive summary | ![](docs/powerbi_exec_summary.png) |
+| ![](docs/powerbi_exec_summary.png) | ![](docs/powerbi_issue_drilldown.png) |
+| **Airflow DAG** | **dbt lineage** |
+| ![](docs/airflow_dag_success.png) | ![](docs/dbt_lineage.png) |
+| **Spark vs. DuckDB parity on AWS** | **CI: unit + integration jobs** |
+| ![](docs/lake_parity_pass.png) | ![](docs/ci_success.png) |
+
+## Data model
+```mermaid
+erDiagram
+    fact_complaints }o--|| dim_date : date_key
+    fact_complaints }o--|| dim_company : company_key
+    fact_complaints }o--|| dim_product : product_key
+    fact_complaints }o--|| dim_issue : issue_key
+    fact_complaints }o--|| dim_geography : geography_key
+    fact_complaints {
+        bigint complaint_id PK
+        date date_key FK
+        uuid company_key FK
+        uuid product_key FK
+        uuid issue_key FK
+        uuid geography_key FK
+        int days_to_company
+        text company_response
+        bool got_relief
+        bool is_timely
+    }
+```
+Grain: one row per complaint (incremental, delete+insert on `complaint_id`). Gold marts: `mart_bank_monthly`, `mart_peer_issue_monthly`.
+SCD Type 2 snapshot `snap_complaint_response` tracks status changes for the five peer banks.
+
+## Tech stack
+| Layer | Tools |
+|---|---|
+| Ingestion | Python (requests, retries), CFPB REST API, DuckDB |
+| Storage | PostgreSQL 17 (Docker), Amazon S3 (Parquet, medallion layout) |
+| Transformation | dbt 1.11 (staging, star schema, incremental, SCD2), PySpark on AWS Glue 5.1 |
+| Orchestration | Apache Airflow 3 (retries, backfill, source freshness) |
+| Quality and testing | dbt tests, reconciliation checks, pytest, GitHub Actions |
+| Query and BI | SQL, Amazon Athena, Power BI (DAX), SciPy statistics |
+
+Built using AWS services covered in my [AWS Certified Data Engineer – Associate](https://www.credly.com/users/praharsha-pinenty) certification (S3, Glue, Athena).
+
+## Project structure
+```
+├── src/                 ingestion + reconciliation (cfpb_pipeline package), lake CLI
+├── sql/                 profiling, cleaning, analysis, warehouse init, Athena DDL + queries
+├── cfpb_dbt/            dbt project: staging, marts, snapshot, tests
+├── dags/                Airflow DAG
+├── glue/                PySpark job for AWS Glue
+├── tests/               pytest: unit, Spark parity, cost guardrails
+├── powerbi/             dashboard (.pbix), theme, DAX measures
+├── docs/                VP memo, data dictionary, screenshots
+└── docker-compose.yml   PostgreSQL warehouse + Airflow
+```
+
+## How to run
+```bash
+git clone https://github.com/praharsha2002/bank-complaint-intelligence.git
+cd bank-complaint-intelligence
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                                     # set your own passwords
+docker compose up -d                                     # PostgreSQL + Airflow UI at http://localhost:8081
+pytest                                                   # unit tests
+```
+Trigger the `cfpb_daily_pipeline` DAG in Airflow. Optional AWS lake: `python src/lake.py deploy | run-job | tables | queries | parity | teardown --yes`
+([guide](docs/cf10_aws_lake.md)).
+
+## What I learned
+- **Compare layers, don't trust loads.** A raw-vs-clean row-count gap exposed an inclusive date filter in a government API; reconciliation now runs after every load.
+- **Idempotency is a design choice.** Upserts that only touch changed rows (`IS DISTINCT FROM`) make reruns and backfills safe.
+- **Two engines need one test.** A CI parity test between Spark and SQL caught a two-digit-year parsing difference before it reached AWS.
+- **Separate the event from the trend.** A robust z-score showed a single outage month was hiding growth 4× larger than the headline.
+
+## Future improvements
+- Normalise complaint counts by customer numbers to compare risk, not just volume
+- Classify complaint narratives with NLP to find dispute reasons
+- Alert automatically when a bank's robust z-score crosses a threshold
+- Scheduled Power BI refresh from the warehouse; infrastructure as code (Terraform) for the AWS lake
 
 ---
-
-## Run it yourself
-
-```bash
-git clone https://github.com/praharsha2002/bank-complaint-intelligence && cd bank-complaint-intelligence
-python -m venv .venv && .venv\Scripts\activate          # Windows (use source .venv/bin/activate on macOS/Linux)
-pip install -r requirements.txt
-copy .env.example .env                                     # fill in your own passwords
-docker compose up -d                                       # PostgreSQL warehouse + Airflow (http://localhost:8081)
-pytest                                                     # unit tests
-```
-Then trigger the `cfpb_daily_pipeline` DAG in Airflow. The AWS lake is optional: see [docs/cf10_aws_lake.md](docs/cf10_aws_lake.md)
-(`python src/lake.py deploy | run-job | tables | queries | parity | teardown --yes`).
-
-## Repository layout
-```
-src/            pipeline package (cfpb_pipeline/) + command-line scripts
-sql/            profiling, cleaning, analysis, warehouse init, Athena DDL + queries
-cfpb_dbt/       dbt project: staging, star schema, marts, snapshot, tests
-dags/           Airflow DAG
-glue/           PySpark job for AWS Glue
-tests/          pytest (unit, Spark parity, cost guardrails)
-powerbi/        dashboard (.pbix), theme, DAX measures
-docs/           findings, data dictionary, VP memo, screenshots
-```
-
-## Limitations
-- Complaint volumes are **not normalised** by customer or account numbers, so they show trends and mix, not risk per customer.
-- CFPB complaints are consumer-submitted and **not verified**; companies' responses are self-reported.
-- "Relief" depends on how each bank closes complaints; differences can partly reflect process, not only outcomes.
-- The January 2025 outage link is an inference from timing and issue mix, not a confirmed root cause.
-
-## Author
-**Praharsha Pinenty** – M.S. Computer Engineering, University of South Florida (Dec 2026) ·
-[GitHub](https://github.com/praharsha2002) · [LinkedIn](https://www.linkedin.com/in/praharsha-pinenty/)
+**Praharsha Pinenty** · [LinkedIn](https://www.linkedin.com/in/praharsha-pinenty/) · [GitHub](https://github.com/praharsha2002) · Data: [CFPB Consumer Complaint Database](https://www.consumerfinance.gov/data-research/consumer-complaints/) (public) · MIT License
